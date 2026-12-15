@@ -1,6 +1,6 @@
 {
   "name": "xcx-ml",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "機械学習 (KNN image / sound classification) extension for Xcratch",
   "scripts": {
     "build": "npx xcratch-build --module=xcx-ml --gui=${XCRATCH_PATH:-../scratch-gui} --block=./src/vm/extensions/block --entry=./src/gui/lib/libraries/extensions/entry --output=./dist",

@@ -511,11 +511,16 @@ class ExtensionBlocks {
     }
 
     /**
-     * ラベル4を学習する。
-     * @returns {Promise} 学習完了で resolve する Promise
+     * 指定した名前のラベルを学習する。
+     * ラベル名が空のときは何もしない。
+     * @param {object} args - ブロックの引数
+     * @param {string} args.LABEL - ラベル名
+     * @returns {?Promise} 学習完了で resolve する Promise
      */
-    mlTrainLabel4 () {
-        return this.mlTrain('4');
+    mlTrainLabel (args) {
+        const label = String(args.LABEL).trim();
+        if (label === '') return null;
+        return this.mlTrain(label);
     }
 
     /**
@@ -834,13 +839,19 @@ class ExtensionBlocks {
                     })
                 },
                 {
-                    opcode: 'mlTrainLabel4',
+                    opcode: 'mlTrainLabel',
                     blockType: BlockType.COMMAND,
                     text: formatMessage({
-                        id: 'xcxml.trainLabel4',
-                        default: 'train label 4',
-                        description: 'train the current camera image as label 4'
-                    })
+                        id: 'xcxml.trainLabel',
+                        default: 'train label [LABEL]',
+                        description: 'train the current camera image as the label of the given name'
+                    }),
+                    arguments: {
+                        LABEL: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '4'
+                        }
+                    }
                 },
                 {
                     opcode: 'mlLabel',

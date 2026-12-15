@@ -20,7 +20,7 @@ var translations$1 = {
 };
 
 // このファイルは scripts/generate-version.js が package.json から生成する。直接編集しないこと。
-var version = '0.2.1';
+var version = '0.2.2';
 
 /**
  * This is an extension for Xcratch.
@@ -565,7 +565,7 @@ var en = {
 	"xcxml.trainLabel1": "train label 1",
 	"xcxml.trainLabel2": "train label 2",
 	"xcxml.trainLabel3": "train label 3",
-	"xcxml.trainLabel4": "train label 4",
+	"xcxml.trainLabel": "train label [LABEL]",
 	"xcxml.label": "label",
 	"xcxml.reset": "reset learning",
 	"xcxml.saveData": "save learning data",
@@ -588,7 +588,7 @@ var ja = {
 	"xcxml.trainLabel1": "ラベル1を学習する",
 	"xcxml.trainLabel2": "ラベル2を学習する",
 	"xcxml.trainLabel3": "ラベル3を学習する",
-	"xcxml.trainLabel4": "ラベル4を学習する",
+	"xcxml.trainLabel": "ラベル[LABEL]を学習する",
 	"xcxml.label": "ラベル",
 	"xcxml.reset": "学習をリセット",
 	"xcxml.saveData": "学習データを保存",
@@ -614,7 +614,7 @@ var translations = {
 	"xcxml.trainLabel1": "ラベル1をがくしゅうする",
 	"xcxml.trainLabel2": "ラベル2をがくしゅうする",
 	"xcxml.trainLabel3": "ラベル3をがくしゅうする",
-	"xcxml.trainLabel4": "ラベル4をがくしゅうする",
+	"xcxml.trainLabel": "ラベル[LABEL]をがくしゅうする",
 	"xcxml.label": "ラベル",
 	"xcxml.reset": "がくしゅうをリセット",
 	"xcxml.saveData": "がくしゅうデータをほぞん",
@@ -2291,13 +2291,18 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     }
 
     /**
-     * ラベル4を学習する。
-     * @returns {Promise} 学習完了で resolve する Promise
+     * 指定した名前のラベルを学習する。
+     * ラベル名が空のときは何もしない。
+     * @param {object} args - ブロックの引数
+     * @param {string} args.LABEL - ラベル名
+     * @returns {?Promise} 学習完了で resolve する Promise
      */
   }, {
-    key: "mlTrainLabel4",
-    value: function mlTrainLabel4() {
-      return this.mlTrain('4');
+    key: "mlTrainLabel",
+    value: function mlTrainLabel(args) {
+      var label = String(args.LABEL).trim();
+      if (label === '') return null;
+      return this.mlTrain(label);
     }
 
     /**
@@ -2683,13 +2688,19 @@ var ExtensionBlocks = /*#__PURE__*/function () {
             description: 'train the current camera image as label 3'
           })
         }, {
-          opcode: 'mlTrainLabel4',
+          opcode: 'mlTrainLabel',
           blockType: blockType.COMMAND,
           text: formatMessage({
-            id: 'xcxml.trainLabel4',
-            default: 'train label 4',
-            description: 'train the current camera image as label 4'
-          })
+            id: 'xcxml.trainLabel',
+            default: 'train label [LABEL]',
+            description: 'train the current camera image as the label of the given name'
+          }),
+          arguments: {
+            LABEL: {
+              type: argumentType.STRING,
+              defaultValue: '4'
+            }
+          }
         }, {
           opcode: 'mlLabel',
           blockType: blockType.REPORTER,
