@@ -20,7 +20,7 @@ var translations$1 = {
 };
 
 // このファイルは scripts/generate-version.js が package.json から生成する。直接編集しないこと。
-var version = '0.2.2';
+var version = '0.2.3';
 
 /**
  * This is an extension for Xcratch.
@@ -567,6 +567,7 @@ var en = {
 	"xcxml.trainLabel3": "train label 3",
 	"xcxml.trainLabel": "train label [LABEL]",
 	"xcxml.label": "label",
+	"xcxml.whenLabelReceived": "when label [LABEL] received",
 	"xcxml.reset": "reset learning",
 	"xcxml.saveData": "save learning data",
 	"xcxml.loadData": "load learning data",
@@ -590,6 +591,7 @@ var ja = {
 	"xcxml.trainLabel3": "ラベル3を学習する",
 	"xcxml.trainLabel": "ラベル[LABEL]を学習する",
 	"xcxml.label": "ラベル",
+	"xcxml.whenLabelReceived": "ラベル[LABEL]を受け取ったとき",
 	"xcxml.reset": "学習をリセット",
 	"xcxml.saveData": "学習データを保存",
 	"xcxml.loadData": "学習データを読み込む",
@@ -616,6 +618,7 @@ var translations = {
 	"xcxml.trainLabel3": "ラベル3をがくしゅうする",
 	"xcxml.trainLabel": "ラベル[LABEL]をがくしゅうする",
 	"xcxml.label": "ラベル",
+	"xcxml.whenLabelReceived": "ラベル[LABEL]をうけとったとき",
 	"xcxml.reset": "がくしゅうをリセット",
 	"xcxml.saveData": "がくしゅうデータをほぞん",
 	"xcxml.loadData": "がくしゅうデータをよみこむ",
@@ -2340,6 +2343,23 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     }
 
     /**
+     * 分類結果が指定したラベルになったときに開始するハットブロック。
+     * ランタイムから毎フレーム呼ばれるので、ここで分類を進めておき (結果は待たない)、
+     * 最後に分類されたラベルと比べる。エッジ検出はランタイムが行う。
+     * @param {object} args - ブロックの引数
+     * @param {string} args.LABEL - ラベル名
+     * @returns {boolean} 最後に分類されたラベルが指定したラベルなら true
+     */
+  }, {
+    key: "mlWhenLabelReceived",
+    value: function mlWhenLabelReceived(args) {
+      var label = String(args.LABEL).trim();
+      if (label === '') return false;
+      this.mlLabel();
+      return this.mlLastLabel === label;
+    }
+
+    /**
      * 学習した内容 (画像・音声の両方) をすべてリセットする。
      */
   }, {
@@ -2710,6 +2730,20 @@ var ExtensionBlocks = /*#__PURE__*/function () {
             default: 'label',
             description: 'the label recognized from the current camera image'
           })
+        }, {
+          opcode: 'mlWhenLabelReceived',
+          blockType: blockType.HAT,
+          text: formatMessage({
+            id: 'xcxml.whenLabelReceived',
+            default: 'when label [LABEL] received',
+            description: 'start the script when the recognized label becomes the given one'
+          }),
+          arguments: {
+            LABEL: {
+              type: argumentType.STRING,
+              defaultValue: '1'
+            }
+          }
         }, {
           opcode: 'mlReset',
           blockType: blockType.COMMAND,

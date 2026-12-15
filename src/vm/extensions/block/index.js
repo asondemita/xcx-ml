@@ -558,6 +558,21 @@ class ExtensionBlocks {
     }
 
     /**
+     * 分類結果が指定したラベルになったときに開始するハットブロック。
+     * ランタイムから毎フレーム呼ばれるので、ここで分類を進めておき (結果は待たない)、
+     * 最後に分類されたラベルと比べる。エッジ検出はランタイムが行う。
+     * @param {object} args - ブロックの引数
+     * @param {string} args.LABEL - ラベル名
+     * @returns {boolean} 最後に分類されたラベルが指定したラベルなら true
+     */
+    mlWhenLabelReceived (args) {
+        const label = String(args.LABEL).trim();
+        if (label === '') return false;
+        this.mlLabel();
+        return this.mlLastLabel === label;
+    }
+
+    /**
      * 学習した内容 (画像・音声の両方) をすべてリセットする。
      */
     mlReset () {
@@ -862,6 +877,21 @@ class ExtensionBlocks {
                         default: 'label',
                         description: 'the label recognized from the current camera image'
                     })
+                },
+                {
+                    opcode: 'mlWhenLabelReceived',
+                    blockType: BlockType.HAT,
+                    text: formatMessage({
+                        id: 'xcxml.whenLabelReceived',
+                        default: 'when label [LABEL] received',
+                        description: 'start the script when the recognized label becomes the given one'
+                    }),
+                    arguments: {
+                        LABEL: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '1'
+                        }
+                    }
                 },
                 {
                     opcode: 'mlReset',
