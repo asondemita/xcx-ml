@@ -20,7 +20,7 @@ var translations$1 = {
 };
 
 // このファイルは scripts/generate-version.js が package.json から生成する。直接編集しないこと。
-var version = '0.2.0';
+var version = '0.2.1';
 
 /**
  * This is an extension for Xcratch.
@@ -565,6 +565,7 @@ var en = {
 	"xcxml.trainLabel1": "train label 1",
 	"xcxml.trainLabel2": "train label 2",
 	"xcxml.trainLabel3": "train label 3",
+	"xcxml.trainLabel4": "train label 4",
 	"xcxml.label": "label",
 	"xcxml.reset": "reset learning",
 	"xcxml.saveData": "save learning data",
@@ -587,6 +588,7 @@ var ja = {
 	"xcxml.trainLabel1": "ラベル1を学習する",
 	"xcxml.trainLabel2": "ラベル2を学習する",
 	"xcxml.trainLabel3": "ラベル3を学習する",
+	"xcxml.trainLabel4": "ラベル4を学習する",
 	"xcxml.label": "ラベル",
 	"xcxml.reset": "学習をリセット",
 	"xcxml.saveData": "学習データを保存",
@@ -612,6 +614,7 @@ var translations = {
 	"xcxml.trainLabel1": "ラベル1をがくしゅうする",
 	"xcxml.trainLabel2": "ラベル2をがくしゅうする",
 	"xcxml.trainLabel3": "ラベル3をがくしゅうする",
+	"xcxml.trainLabel4": "ラベル4をがくしゅうする",
 	"xcxml.label": "ラベル",
 	"xcxml.reset": "がくしゅうをリセット",
 	"xcxml.saveData": "がくしゅうデータをほぞん",
@@ -2288,6 +2291,16 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     }
 
     /**
+     * ラベル4を学習する。
+     * @returns {Promise} 学習完了で resolve する Promise
+     */
+  }, {
+    key: "mlTrainLabel4",
+    value: function mlTrainLabel4() {
+      return this.mlTrain('4');
+    }
+
+    /**
      * 今の入力 (カメラ画像またはマイクの音) を分類してラベルを返す。
      * 未学習のときはカメラ・マイクを起動せずに空文字列を返す。
      * 短時間に連続で呼ばれた場合 (ステージのモニターなど) はキャッシュを返し、
@@ -2668,6 +2681,14 @@ var ExtensionBlocks = /*#__PURE__*/function () {
             id: 'xcxml.trainLabel3',
             default: 'train label 3',
             description: 'train the current camera image as label 3'
+          })
+        }, {
+          opcode: 'mlTrainLabel4',
+          blockType: blockType.COMMAND,
+          text: formatMessage({
+            id: 'xcxml.trainLabel4',
+            default: 'train label 4',
+            description: 'train the current camera image as label 4'
           })
         }, {
           opcode: 'mlLabel',

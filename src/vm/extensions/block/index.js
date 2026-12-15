@@ -511,6 +511,14 @@ class ExtensionBlocks {
     }
 
     /**
+     * ラベル4を学習する。
+     * @returns {Promise} 学習完了で resolve する Promise
+     */
+    mlTrainLabel4 () {
+        return this.mlTrain('4');
+    }
+
+    /**
      * 今の入力 (カメラ画像またはマイクの音) を分類してラベルを返す。
      * 未学習のときはカメラ・マイクを起動せずに空文字列を返す。
      * 短時間に連続で呼ばれた場合 (ステージのモニターなど) はキャッシュを返し、
@@ -823,6 +831,15 @@ class ExtensionBlocks {
                         id: 'xcxml.trainLabel3',
                         default: 'train label 3',
                         description: 'train the current camera image as label 3'
+                    })
+                },
+                {
+                    opcode: 'mlTrainLabel4',
+                    blockType: BlockType.COMMAND,
+                    text: formatMessage({
+                        id: 'xcxml.trainLabel4',
+                        default: 'train label 4',
+                        description: 'train the current camera image as label 4'
                     })
                 },
                 {
