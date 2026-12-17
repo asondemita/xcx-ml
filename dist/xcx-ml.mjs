@@ -20,7 +20,7 @@ var translations$1 = {
 };
 
 // このファイルは scripts/generate-version.js が package.json から生成する。直接編集しないこと。
-var version = '0.2.3';
+var version = '0.2.4';
 
 /**
  * This is an extension for Xcratch.
@@ -1798,6 +1798,25 @@ var VideoState = {
 };
 
 /**
+ * カメラ画像の分類で、ラベルを切り替えるのに必要な「同じ結果が続いた回数」。
+ * 分類は約 0.2 秒ごとなので、3 回で約 0.6 秒。
+ * @type {number}
+ */
+var ML_STABLE_COUNT = 3;
+
+/**
+ * 最後の分類からこの時間が過ぎていたら、連続して分類していなかったとみなす。
+ * @type {number} [milliseconds]
+ */
+var ML_STABLE_STALE_TIME = 1000;
+
+/**
+ * ラベルが確定するまで分類を繰り返す最大回数。
+ * @type {number}
+ */
+var ML_STABLE_MAX_TRIES = 10;
+
+/**
  * Scratch 3.0 blocks for machine learning (KNN image / sound classification).
  */
 var ExtensionBlocks = /*#__PURE__*/function () {
@@ -1846,6 +1865,18 @@ var ExtensionBlocks = /*#__PURE__*/function () {
      * @type {string}
      */
     this.mlLastLabel = '';
+
+    /**
+     * 確定待ちの分類結果 (同じ結果が続いたらラベルになる)。
+     * @type {?string}
+     */
+    this.mlCandidateLabel = null;
+
+    /**
+     * 確定待ちの分類結果が連続した回数。
+     * @type {number}
+     */
+    this.mlCandidateCount = 0;
 
     /**
      * 最後に分類した時刻。
@@ -1931,6 +1962,8 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     value: function clearLabelCache() {
       this.mlLastLabel = '';
       this.mlLabelUpdatedTime = 0;
+      this.mlCandidateLabel = null;
+      this.mlCandidateCount = 0;
     }
 
     /**
@@ -2309,34 +2342,117 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     }
 
     /**
+     * 1 回分の分類結果を受け取り、同じ結果が必要な回数だけ続いたらラベルとして確定する。
+     * @param {string} label - 今回の分類結果
+     * @param {number} requiredCount - 確定に必要な連続回数
+     * @returns {boolean} 今回の結果がラベルとして確定していれば true
+     */
+  }, {
+    key: "updateLabel",
+    value: function updateLabel(label, requiredCount) {
+      if (label === this.mlCandidateLabel) {
+        this.mlCandidateCount++;
+      } else {
+        this.mlCandidateLabel = label;
+        this.mlCandidateCount = 1;
+      }
+      this.mlLabelUpdatedTime = Date.now();
+      if (this.mlCandidateCount < requiredCount) return false;
+      this.mlLastLabel = label;
+      return true;
+    }
+
+    /**
+     * 同じ結果が続いてラベルが確定するまで、分類を繰り返す。
+     * 最大回数まで繰り返しても確定しないときは、最後の分類結果をラベルにする。
+     * @param {function(): Promise<boolean>} classifyOnce - 1 回分類し、確定したら true で resolve する関数
+     * @returns {Promise} 確定したら resolve する Promise
+     */
+  }, {
+    key: "classifyUntilStable",
+    value: (function () {
+      var _classifyUntilStable = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee4(classifyOnce) {
+        var _this3 = this;
+        var i;
+        return regenerator.wrap(function (_context4) {
+          while (1) switch (_context4.prev = _context4.next) {
+            case 0:
+              this.mlCandidateLabel = null;
+              this.mlCandidateCount = 0;
+              i = 0;
+            case 1:
+              if (!(i < ML_STABLE_MAX_TRIES)) {
+                _context4.next = 5;
+                break;
+              }
+              _context4.next = 2;
+              return classifyOnce();
+            case 2:
+              if (!_context4.sent) {
+                _context4.next = 3;
+                break;
+              }
+              return _context4.abrupt("return");
+            case 3:
+              _context4.next = 4;
+              return new Promise(function (resolve) {
+                return setTimeout(resolve, _this3.mlLabelUpdateIntervalTime);
+              });
+            case 4:
+              i++;
+              _context4.next = 1;
+              break;
+            case 5:
+              if (this.mlCandidateLabel !== null) this.mlLastLabel = this.mlCandidateLabel;
+            case 6:
+            case "end":
+              return _context4.stop();
+          }
+        }, _callee4, this);
+      }));
+      function classifyUntilStable(_x3) {
+        return _classifyUntilStable.apply(this, arguments);
+      }
+      return classifyUntilStable;
+    }()
+    /**
      * 今の入力 (カメラ画像またはマイクの音) を分類してラベルを返す。
      * 未学習のときはカメラ・マイクを起動せずに空文字列を返す。
      * 短時間に連続で呼ばれた場合 (ステージのモニターなど) はキャッシュを返し、
      * 推論が過剰に走らないようにする。
+     * カメラ画像のときは、物を置く途中の手などに反応しないように、
+     * 同じ分類結果が ML_STABLE_COUNT 回続いてからラベルを切り替える。
      * @returns {string|Promise<string>} 分類されたラベル
      */
+    )
   }, {
     key: "mlLabel",
     value: function mlLabel() {
-      var _this3 = this;
+      var _this4 = this;
       var classifier = this.getCurrentClassifier();
       if (!classifier || !classifier.hasExamples()) return '';
-      if (Date.now() - this.mlLabelUpdatedTime < this.mlLabelUpdateIntervalTime) {
+      var elapsed = Date.now() - this.mlLabelUpdatedTime;
+      if (elapsed < this.mlLabelUpdateIntervalTime) {
         return this.mlLastLabel;
       }
       if (!this.mlClassifyRequest) {
-        var classifying = this.inputMode === InputMode.MICROPHONE ? classifier.classify() : this.getVideoInput().then(function (input) {
-          return classifier.classify(input);
-        });
-        this.mlClassifyRequest = classifying.then(function (label) {
-          _this3.mlLastLabel = label;
-          _this3.mlLabelUpdatedTime = Date.now();
-          return label;
-        }).catch(function (error) {
+        var isAudio = this.inputMode === InputMode.MICROPHONE;
+        var classifyOnce = function classifyOnce() {
+          return (isAudio ? classifier.classify() : _this4.getVideoInput().then(function (input) {
+            return classifier.classify(input);
+          })).then(function (label) {
+            return _this4.updateLabel(label, isAudio ? 1 : ML_STABLE_COUNT);
+          });
+        };
+        // しばらく分類していなかったとき (たまにしか呼ばれないスクリプトなど) は、
+        // 1 回の呼び出しの中で確定するまで分類を繰り返して、古いラベルを返さないようにする
+        var classifying = !isAudio && elapsed > ML_STABLE_STALE_TIME ? this.classifyUntilStable(classifyOnce) : classifyOnce();
+        this.mlClassifyRequest = classifying.catch(function (error) {
           console.error(error);
-          return _this3.mlLastLabel;
+        }).then(function () {
+          return _this4.mlLastLabel;
         }).finally(function () {
-          _this3.mlClassifyRequest = null;
+          _this4.mlClassifyRequest = null;
         });
       }
       return this.mlClassifyRequest;
@@ -2414,17 +2530,17 @@ var ExtensionBlocks = /*#__PURE__*/function () {
   }, {
     key: "mlLoadData",
     value: (function () {
-      var _mlLoadData = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee4() {
-        var _this4 = this;
+      var _mlLoadData = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee5() {
+        var _this5 = this;
         var inputDialog, dialogFace, label, fileForm, fileInput, cancelButton, confirmButton, file, _t3, _t4, _t5;
-        return regenerator.wrap(function (_context4) {
-          while (1) switch (_context4.prev = _context4.next) {
+        return regenerator.wrap(function (_context5) {
+          while (1) switch (_context5.prev = _context5.next) {
             case 0:
               if (!this.mlLoadDialogOpened) {
-                _context4.next = 1;
+                _context5.next = 1;
                 break;
               }
-              return _context4.abrupt("return");
+              return _context5.abrupt("return");
             case 1:
               this.mlLoadDialogOpened = true;
               inputDialog = document.createElement('dialog');
@@ -2468,7 +2584,7 @@ var ExtensionBlocks = /*#__PURE__*/function () {
               });
               confirmButton.style.margin = '8px';
               dialogFace.appendChild(confirmButton);
-              _context4.next = 2;
+              _context5.next = 2;
               return new Promise(function (resolve) {
                 confirmButton.onclick = function () {
                   if (fileInput.files.length === 0) return;
@@ -2486,31 +2602,31 @@ var ExtensionBlocks = /*#__PURE__*/function () {
                 inputDialog.showModal();
               }).finally(function () {
                 document.body.removeChild(inputDialog);
-                _this4.mlLoadDialogOpened = false;
+                _this5.mlLoadDialogOpened = false;
               });
             case 2:
-              file = _context4.sent;
+              file = _context5.sent;
               if (file) {
-                _context4.next = 3;
+                _context5.next = 3;
                 break;
               }
-              return _context4.abrupt("return");
+              return _context5.abrupt("return");
             case 3:
-              _context4.prev = 3;
+              _context5.prev = 3;
               _t3 = this;
               _t4 = JSON;
-              _context4.next = 4;
+              _context5.next = 4;
               return file.text();
             case 4:
-              _context4.next = 5;
-              return _t3.restoreLearningData.call(_t3, _t4.parse.call(_t4, _context4.sent));
+              _context5.next = 5;
+              return _t3.restoreLearningData.call(_t3, _t4.parse.call(_t4, _context5.sent));
             case 5:
               this.clearLabelCache();
-              _context4.next = 7;
+              _context5.next = 7;
               break;
             case 6:
-              _context4.prev = 6;
-              _t5 = _context4["catch"](3);
+              _context5.prev = 6;
+              _t5 = _context5["catch"](3);
               console.error(_t5);
               this.openErrorDialog(formatMessage({
                 id: 'xcxml.loadInvalidFile',
@@ -2519,9 +2635,9 @@ var ExtensionBlocks = /*#__PURE__*/function () {
               }));
             case 7:
             case "end":
-              return _context4.stop();
+              return _context5.stop();
           }
-        }, _callee4, this, [[3, 6]]);
+        }, _callee5, this, [[3, 6]]);
       }));
       function mlLoadData() {
         return _mlLoadData.apply(this, arguments);
@@ -2538,13 +2654,13 @@ var ExtensionBlocks = /*#__PURE__*/function () {
   }, {
     key: "restoreLearningData",
     value: (function () {
-      var _restoreLearningData = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee5(parsed) {
+      var _restoreLearningData = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee6(parsed) {
         var imageData, audioData, imageClassifier, audioClassifier;
-        return regenerator.wrap(function (_context5) {
-          while (1) switch (_context5.prev = _context5.next) {
+        return regenerator.wrap(function (_context6) {
+          while (1) switch (_context6.prev = _context6.next) {
             case 0:
               if (!(!parsed || parsed.format !== DATA_FORMAT || !parsed.labels && !parsed.audio)) {
-                _context5.next = 1;
+                _context6.next = 1;
                 break;
               }
               throw new Error('invalid learning data format');
@@ -2560,18 +2676,18 @@ var ExtensionBlocks = /*#__PURE__*/function () {
               audioClassifier = this.getAudioClassifier(); // 片方だけ復元されて中途半端にならないよう、先に両方を検査する
               imageClassifier.checkDataset(imageData);
               audioClassifier.checkDataset(audioData);
-              _context5.next = 2;
+              _context6.next = 2;
               return imageClassifier.importDataset(imageData);
             case 2:
-              _context5.next = 3;
+              _context6.next = 3;
               return audioClassifier.importDataset(audioData);
             case 3:
             case "end":
-              return _context5.stop();
+              return _context6.stop();
           }
-        }, _callee5, this);
+        }, _callee6, this);
       }));
-      function restoreLearningData(_x3) {
+      function restoreLearningData(_x4) {
         return _restoreLearningData.apply(this, arguments);
       }
       return restoreLearningData;
@@ -2622,7 +2738,7 @@ var ExtensionBlocks = /*#__PURE__*/function () {
   }, {
     key: "openErrorDialog",
     value: function openErrorDialog(contentHtml) {
-      var _this5 = this;
+      var _this6 = this;
       if (this.errorDialogOpened) {
         // prevent to open multiple dialogs
         return Promise.resolve(null);
@@ -2666,7 +2782,7 @@ var ExtensionBlocks = /*#__PURE__*/function () {
         closeButton.focus();
       }).finally(function () {
         document.body.removeChild(errorDialog);
-        _this5.errorDialogOpened = false;
+        _this6.errorDialogOpened = false;
       });
     }
 

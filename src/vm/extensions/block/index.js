@@ -99,6 +99,25 @@ const VideoState = {
 };
 
 /**
+ * カメラ画像の分類で、ラベルを切り替えるのに必要な「同じ結果が続いた回数」。
+ * 分類は約 0.2 秒ごとなので、3 回で約 0.6 秒。
+ * @type {number}
+ */
+const ML_STABLE_COUNT = 3;
+
+/**
+ * 最後の分類からこの時間が過ぎていたら、連続して分類していなかったとみなす。
+ * @type {number} [milliseconds]
+ */
+const ML_STABLE_STALE_TIME = 1000;
+
+/**
+ * ラベルが確定するまで分類を繰り返す最大回数。
+ * @type {number}
+ */
+const ML_STABLE_MAX_TRIES = 10;
+
+/**
  * Scratch 3.0 blocks for machine learning (KNN image / sound classification).
  */
 class ExtensionBlocks {
@@ -194,6 +213,18 @@ class ExtensionBlocks {
         this.mlLastLabel = '';
 
         /**
+         * 確定待ちの分類結果 (同じ結果が続いたらラベルになる)。
+         * @type {?string}
+         */
+        this.mlCandidateLabel = null;
+
+        /**
+         * 確定待ちの分類結果が連続した回数。
+         * @type {number}
+         */
+        this.mlCandidateCount = 0;
+
+        /**
          * 最後に分類した時刻。
          * @type {number} [milliseconds]
          */
@@ -269,6 +300,8 @@ class ExtensionBlocks {
     clearLabelCache () {
         this.mlLastLabel = '';
         this.mlLabelUpdatedTime = 0;
+        this.mlCandidateLabel = null;
+        this.mlCandidateCount = 0;
     }
 
     /**
@@ -524,32 +557,72 @@ class ExtensionBlocks {
     }
 
     /**
+     * 1 回分の分類結果を受け取り、同じ結果が必要な回数だけ続いたらラベルとして確定する。
+     * @param {string} label - 今回の分類結果
+     * @param {number} requiredCount - 確定に必要な連続回数
+     * @returns {boolean} 今回の結果がラベルとして確定していれば true
+     */
+    updateLabel (label, requiredCount) {
+        if (label === this.mlCandidateLabel) {
+            this.mlCandidateCount++;
+        } else {
+            this.mlCandidateLabel = label;
+            this.mlCandidateCount = 1;
+        }
+        this.mlLabelUpdatedTime = Date.now();
+        if (this.mlCandidateCount < requiredCount) return false;
+        this.mlLastLabel = label;
+        return true;
+    }
+
+    /**
+     * 同じ結果が続いてラベルが確定するまで、分類を繰り返す。
+     * 最大回数まで繰り返しても確定しないときは、最後の分類結果をラベルにする。
+     * @param {function(): Promise<boolean>} classifyOnce - 1 回分類し、確定したら true で resolve する関数
+     * @returns {Promise} 確定したら resolve する Promise
+     */
+    async classifyUntilStable (classifyOnce) {
+        this.mlCandidateLabel = null;
+        this.mlCandidateCount = 0;
+        for (let i = 0; i < ML_STABLE_MAX_TRIES; i++) {
+            if (await classifyOnce()) return;
+            await new Promise(resolve => setTimeout(resolve, this.mlLabelUpdateIntervalTime));
+        }
+        if (this.mlCandidateLabel !== null) this.mlLastLabel = this.mlCandidateLabel;
+    }
+
+    /**
      * 今の入力 (カメラ画像またはマイクの音) を分類してラベルを返す。
      * 未学習のときはカメラ・マイクを起動せずに空文字列を返す。
      * 短時間に連続で呼ばれた場合 (ステージのモニターなど) はキャッシュを返し、
      * 推論が過剰に走らないようにする。
+     * カメラ画像のときは、物を置く途中の手などに反応しないように、
+     * 同じ分類結果が ML_STABLE_COUNT 回続いてからラベルを切り替える。
      * @returns {string|Promise<string>} 分類されたラベル
      */
     mlLabel () {
         const classifier = this.getCurrentClassifier();
         if (!classifier || !classifier.hasExamples()) return '';
-        if ((Date.now() - this.mlLabelUpdatedTime) < this.mlLabelUpdateIntervalTime) {
+        const elapsed = Date.now() - this.mlLabelUpdatedTime;
+        if (elapsed < this.mlLabelUpdateIntervalTime) {
             return this.mlLastLabel;
         }
         if (!this.mlClassifyRequest) {
-            const classifying = this.inputMode === InputMode.MICROPHONE ?
+            const isAudio = this.inputMode === InputMode.MICROPHONE;
+            const classifyOnce = () => (isAudio ?
                 classifier.classify() :
-                this.getVideoInput().then(input => classifier.classify(input));
+                this.getVideoInput().then(input => classifier.classify(input))
+            ).then(label => this.updateLabel(label, isAudio ? 1 : ML_STABLE_COUNT));
+            // しばらく分類していなかったとき (たまにしか呼ばれないスクリプトなど) は、
+            // 1 回の呼び出しの中で確定するまで分類を繰り返して、古いラベルを返さないようにする
+            const classifying = (!isAudio && elapsed > ML_STABLE_STALE_TIME) ?
+                this.classifyUntilStable(classifyOnce) :
+                classifyOnce();
             this.mlClassifyRequest = classifying
-                .then(label => {
-                    this.mlLastLabel = label;
-                    this.mlLabelUpdatedTime = Date.now();
-                    return label;
-                })
                 .catch(error => {
                     console.error(error);
-                    return this.mlLastLabel;
                 })
+                .then(() => this.mlLastLabel)
                 .finally(() => {
                     this.mlClassifyRequest = null;
                 });
