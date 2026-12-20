@@ -237,6 +237,13 @@ class ExtensionBlocks {
         this.mlLabelUpdateIntervalTime = 200;
 
         /**
+         * 「ビデオを切にする」ブロックでカメラを切ってあるかどうか。
+         * 切ってある間は、ラベルの分類のためにカメラを入れ直さない。
+         * @type {boolean}
+         */
+        this.videoOff = false;
+
+        /**
          * 学習データ読み込みダイアログが開いているかどうか。
          * @type {boolean}
          */
@@ -502,6 +509,8 @@ class ExtensionBlocks {
             this.openNotice(this.setupNoticeMessage, SETUP_NOTICE_MIN_DURATION);
         }
         try {
+            // 学習はユーザーがその場で頼んだ操作なので、カメラを切ってあっても入れ直す
+            this.videoOff = false;
             const input = await this.getVideoInput();
             await classifier.train(input, label);
             if (firstSetup) {
@@ -585,15 +594,27 @@ class ExtensionBlocks {
         this.mlCandidateLabel = null;
         this.mlCandidateCount = 0;
         for (let i = 0; i < ML_STABLE_MAX_TRIES; i++) {
+            // 繰り返しの途中でカメラを切られたら、入れ直さずにやめる
+            if (this.isVideoOff()) return;
             if (await classifyOnce()) return;
             await new Promise(resolve => setTimeout(resolve, this.mlLabelUpdateIntervalTime));
         }
+        if (this.isVideoOff()) return;
         if (this.mlCandidateLabel !== null) this.mlLastLabel = this.mlCandidateLabel;
+    }
+
+    /**
+     * カメラ入力で、「ビデオを切にする」ブロックによってカメラを切ってあるかどうか。
+     * @returns {boolean} 切ってあれば true
+     */
+    isVideoOff () {
+        return this.videoOff && this.inputMode !== InputMode.MICROPHONE;
     }
 
     /**
      * 今の入力 (カメラ画像またはマイクの音) を分類してラベルを返す。
      * 未学習のときはカメラ・マイクを起動せずに空文字列を返す。
+     * 「ビデオを切にする」でカメラを切ってある間も、カメラを入れ直さずに空文字列を返す。
      * 短時間に連続で呼ばれた場合 (ステージのモニターなど) はキャッシュを返し、
      * 推論が過剰に走らないようにする。
      * カメラ画像のときは、物を置く途中の手などに反応しないように、
@@ -603,6 +624,7 @@ class ExtensionBlocks {
     mlLabel () {
         const classifier = this.getCurrentClassifier();
         if (!classifier || !classifier.hasExamples()) return '';
+        if (this.isVideoOff()) return '';
         const elapsed = Date.now() - this.mlLabelUpdatedTime;
         if (elapsed < this.mlLabelUpdateIntervalTime) {
             return this.mlLastLabel;
@@ -641,6 +663,7 @@ class ExtensionBlocks {
     mlWhenLabelReceived (args) {
         const label = String(args.LABEL).trim();
         if (label === '') return false;
+        if (this.isVideoOff()) return false;
         this.mlLabel();
         return this.mlLastLabel === label;
     }
@@ -822,8 +845,15 @@ class ExtensionBlocks {
     videoToggle (args) {
         const state = args.VIDEO_STATE;
         if (state === VideoState.OFF) {
+            this.videoOff = true;
+            this.clearLabelCache();
             this.runtime.ioDevices.video.disableVideo();
         } else {
+            if (this.videoOff) {
+                // 切る前のラベルが残らないように、入れ直したら分類をやり直す
+                this.videoOff = false;
+                this.clearLabelCache();
+            }
             this.runtime.ioDevices.video.enableVideo();
             // Mirror if state is ON. Do not mirror if state is ON_FLIPPED.
             this.runtime.ioDevices.video.mirror = state === VideoState.ON;

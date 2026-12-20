@@ -20,7 +20,7 @@ var translations$1 = {
 };
 
 // このファイルは scripts/generate-version.js が package.json から生成する。直接編集しないこと。
-var version = '0.2.4';
+var version = '0.2.5';
 
 /**
  * This is an extension for Xcratch.
@@ -1891,6 +1891,13 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     this.mlLabelUpdateIntervalTime = 200;
 
     /**
+     * 「ビデオを切にする」ブロックでカメラを切ってあるかどうか。
+     * 切ってある間は、ラベルの分類のためにカメラを入れ直さない。
+     * @type {boolean}
+     */
+    this.videoOff = false;
+
+    /**
      * 学習データ読み込みダイアログが開いているかどうか。
      * @type {boolean}
      */
@@ -2261,6 +2268,8 @@ var ExtensionBlocks = /*#__PURE__*/function () {
                 this.openNotice(this.setupNoticeMessage, SETUP_NOTICE_MIN_DURATION);
               }
               _context3.prev = 1;
+              // 学習はユーザーがその場で頼んだ操作なので、カメラを切ってあっても入れ直す
+              this.videoOff = false;
               _context3.next = 2;
               return this.getVideoInput();
             case 2:
@@ -2382,29 +2391,41 @@ var ExtensionBlocks = /*#__PURE__*/function () {
               i = 0;
             case 1:
               if (!(i < ML_STABLE_MAX_TRIES)) {
-                _context4.next = 5;
+                _context4.next = 6;
                 break;
               }
-              _context4.next = 2;
-              return classifyOnce();
-            case 2:
-              if (!_context4.sent) {
-                _context4.next = 3;
+              if (!this.isVideoOff()) {
+                _context4.next = 2;
                 break;
               }
               return _context4.abrupt("return");
+            case 2:
+              _context4.next = 3;
+              return classifyOnce();
             case 3:
-              _context4.next = 4;
+              if (!_context4.sent) {
+                _context4.next = 4;
+                break;
+              }
+              return _context4.abrupt("return");
+            case 4:
+              _context4.next = 5;
               return new Promise(function (resolve) {
                 return setTimeout(resolve, _this3.mlLabelUpdateIntervalTime);
               });
-            case 4:
+            case 5:
               i++;
               _context4.next = 1;
               break;
-            case 5:
-              if (this.mlCandidateLabel !== null) this.mlLastLabel = this.mlCandidateLabel;
             case 6:
+              if (!this.isVideoOff()) {
+                _context4.next = 7;
+                break;
+              }
+              return _context4.abrupt("return");
+            case 7:
+              if (this.mlCandidateLabel !== null) this.mlLastLabel = this.mlCandidateLabel;
+            case 8:
             case "end":
               return _context4.stop();
           }
@@ -2416,21 +2437,33 @@ var ExtensionBlocks = /*#__PURE__*/function () {
       return classifyUntilStable;
     }()
     /**
+     * カメラ入力で、「ビデオを切にする」ブロックによってカメラを切ってあるかどうか。
+     * @returns {boolean} 切ってあれば true
+     */
+    )
+  }, {
+    key: "isVideoOff",
+    value: function isVideoOff() {
+      return this.videoOff && this.inputMode !== InputMode.MICROPHONE;
+    }
+
+    /**
      * 今の入力 (カメラ画像またはマイクの音) を分類してラベルを返す。
      * 未学習のときはカメラ・マイクを起動せずに空文字列を返す。
+     * 「ビデオを切にする」でカメラを切ってある間も、カメラを入れ直さずに空文字列を返す。
      * 短時間に連続で呼ばれた場合 (ステージのモニターなど) はキャッシュを返し、
      * 推論が過剰に走らないようにする。
      * カメラ画像のときは、物を置く途中の手などに反応しないように、
      * 同じ分類結果が ML_STABLE_COUNT 回続いてからラベルを切り替える。
      * @returns {string|Promise<string>} 分類されたラベル
      */
-    )
   }, {
     key: "mlLabel",
     value: function mlLabel() {
       var _this4 = this;
       var classifier = this.getCurrentClassifier();
       if (!classifier || !classifier.hasExamples()) return '';
+      if (this.isVideoOff()) return '';
       var elapsed = Date.now() - this.mlLabelUpdatedTime;
       if (elapsed < this.mlLabelUpdateIntervalTime) {
         return this.mlLastLabel;
@@ -2471,6 +2504,7 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     value: function mlWhenLabelReceived(args) {
       var label = String(args.LABEL).trim();
       if (label === '') return false;
+      if (this.isVideoOff()) return false;
       this.mlLabel();
       return this.mlLastLabel === label;
     }
@@ -2722,8 +2756,15 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     value: function videoToggle(args) {
       var state = args.VIDEO_STATE;
       if (state === VideoState.OFF) {
+        this.videoOff = true;
+        this.clearLabelCache();
         this.runtime.ioDevices.video.disableVideo();
       } else {
+        if (this.videoOff) {
+          // 切る前のラベルが残らないように、入れ直したら分類をやり直す
+          this.videoOff = false;
+          this.clearLabelCache();
+        }
         this.runtime.ioDevices.video.enableVideo();
         // Mirror if state is ON. Do not mirror if state is ON_FLIPPED.
         this.runtime.ioDevices.video.mirror = state === VideoState.ON;
