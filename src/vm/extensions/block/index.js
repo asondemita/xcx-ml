@@ -635,9 +635,13 @@ class ExtensionBlocks {
                 classifier.classify() :
                 this.getVideoInput().then(input => classifier.classify(input))
             ).then(label => this.updateLabel(label, isAudio ? 1 : ML_STABLE_COUNT));
-            // しばらく分類していなかったとき (たまにしか呼ばれないスクリプトなど) は、
+            // しばらく分類していなかったときは、前のラベルを捨てる。
+            // 残しておくと、結果を待たずに比べるハットブロックが、もう映っていない物のラベルで始まってしまう
+            const stale = elapsed > ML_STABLE_STALE_TIME;
+            if (stale) this.mlLastLabel = '';
+            // カメラ画像では (たまにしか呼ばれないスクリプトなど)、
             // 1 回の呼び出しの中で確定するまで分類を繰り返して、古いラベルを返さないようにする
-            const classifying = (!isAudio && elapsed > ML_STABLE_STALE_TIME) ?
+            const classifying = (!isAudio && stale) ?
                 this.classifyUntilStable(classifyOnce) :
                 classifyOnce();
             this.mlClassifyRequest = classifying

@@ -20,7 +20,7 @@ var translations$1 = {
 };
 
 // このファイルは scripts/generate-version.js が package.json から生成する。直接編集しないこと。
-var version = '0.2.5';
+var version = '0.2.6';
 
 /**
  * This is an extension for Xcratch.
@@ -2477,9 +2477,13 @@ var ExtensionBlocks = /*#__PURE__*/function () {
             return _this4.updateLabel(label, isAudio ? 1 : ML_STABLE_COUNT);
           });
         };
-        // しばらく分類していなかったとき (たまにしか呼ばれないスクリプトなど) は、
+        // しばらく分類していなかったときは、前のラベルを捨てる。
+        // 残しておくと、結果を待たずに比べるハットブロックが、もう映っていない物のラベルで始まってしまう
+        var stale = elapsed > ML_STABLE_STALE_TIME;
+        if (stale) this.mlLastLabel = '';
+        // カメラ画像では (たまにしか呼ばれないスクリプトなど)、
         // 1 回の呼び出しの中で確定するまで分類を繰り返して、古いラベルを返さないようにする
-        var classifying = !isAudio && elapsed > ML_STABLE_STALE_TIME ? this.classifyUntilStable(classifyOnce) : classifyOnce();
+        var classifying = !isAudio && stale ? this.classifyUntilStable(classifyOnce) : classifyOnce();
         this.mlClassifyRequest = classifying.catch(function (error) {
           console.error(error);
         }).then(function () {
