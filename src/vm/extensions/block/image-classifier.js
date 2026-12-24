@@ -8,7 +8,7 @@
  * 分類の常時ループも持たない (呼ばれたときだけ推論する)。
  */
 
-import KnnClassifierBase, {KNN_K} from './knn-classifier-base';
+import KnnClassifierBase from './knn-classifier-base';
 import {DEFAULT_ASSETS_BASE_URL, loadScript, loadTensorFlow} from './ml-assets';
 
 const MOBILENET_PATH = 'libs/mobilenet.min.js';
@@ -61,9 +61,7 @@ export default class ImageClassifier extends KnnClassifierBase {
     async train (input, label) {
         await this.load();
         const features = window.tf.tidy(() => this.mobileNet.infer(input, true));
-        // addExample は内部でコピーを保持するので、渡したテンソルはすぐ破棄してよい
-        this.knn.addExample(features, label);
-        features.dispose();
+        this.addExample(features, label);
     }
 
     /**
@@ -72,14 +70,9 @@ export default class ImageClassifier extends KnnClassifierBase {
      * @returns {Promise<string>} 分類されたラベル (未学習なら空文字列)
      */
     async classify (input) {
-        await this.load();
         if (!this.hasExamples()) return '';
+        await this.load();
         const features = window.tf.tidy(() => this.mobileNet.infer(input, true));
-        try {
-            const result = await this.knn.predictClass(features, KNN_K);
-            return result.label;
-        } finally {
-            features.dispose();
-        }
+        return this.predictLabel(features);
     }
 }

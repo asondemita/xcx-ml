@@ -18,7 +18,7 @@
  * 学習は約 2 秒録音し、1 秒の窓 3 つに切り出して例として追加する。
  */
 
-import KnnClassifierBase, {KNN_K} from './knn-classifier-base';
+import KnnClassifierBase from './knn-classifier-base';
 import {DEFAULT_ASSETS_BASE_URL, loadTensorFlow} from './ml-assets';
 
 const SPEECH_MODEL_PATH = 'models/speech_commands_18w/model.json';
@@ -391,10 +391,7 @@ export default class AudioClassifier extends KnnClassifierBase {
         await this.prepare();
         const frames = await this.captureNext(TRAIN_FRAMES, onProgress);
         for (let offset = 0; offset + NUM_FRAMES <= frames.length; offset += TRAIN_WINDOW_HOP) {
-            const features = this.embed(frames.slice(offset, offset + NUM_FRAMES));
-            // addExample は内部でコピーを保持するので、渡したテンソルはすぐ破棄してよい
-            this.knn.addExample(features, label);
-            features.dispose();
+            this.addExample(this.embed(frames.slice(offset, offset + NUM_FRAMES)), label);
         }
     }
 
@@ -405,14 +402,9 @@ export default class AudioClassifier extends KnnClassifierBase {
      */
     async classify () {
         if (!this.hasExamples()) return '';
+        await this.load();
         await this.startMicrophone();
         if (this.frames.length < NUM_FRAMES) return '';
-        const features = this.embed(this.frames.slice(-NUM_FRAMES));
-        try {
-            const result = await this.knn.predictClass(features, KNN_K);
-            return result.label;
-        } finally {
-            features.dispose();
-        }
+        return this.predictLabel(this.embed(this.frames.slice(-NUM_FRAMES)));
     }
 }

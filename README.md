@@ -81,6 +81,10 @@ https://asondemita.github.io/xcx-ml/dist/xcx-ml.mjs
 - 推論のたびに生成されるテンソルを毎回解放するため、**長時間使ってもメモリが増え続けません**。
 - 画像の特徴抽出は MobileNet v2 (alpha=0.5) で、モデルサイズは約 7.5MB です。音の特徴抽出は TensorFlow.js speech-commands の学習済みモデル (browser_fft, 18 words) の隠れ層出力で、モデルサイズは約 5.6MB です。モデルの入力は約1秒分の音なので、学習時は約2秒の録音を0.5秒ずつずらした1秒の窓3つに切り出し、それぞれを例として学習します。
 - ライブラリとモデルはこの拡張機能と同じ `asondemita.github.io` から配信します (CDN や TensorFlow Hub には接続しません)。
+- 学習した内容は、GPU の上とは別にメモリにも控えを持ちます。スリープからの復帰などでブラウザの描画コンテキスト (WebGL) が失われても、次にブロックを使うときにモデルを読み直し、控えから学習内容を戻します (モデルの読み直しにはインターネット接続が要ります)。「学習データを保存」は控えから書き出すので、この間も保存できます。
+- 「学習データを読み込む」は、ファイルの検査とモデルの準備がすべて終わってから学習内容を入れかえます。途中で失敗したときは、画像・音のどちらの学習内容も元のまま残ります。
+
+学習した内容はページのメモリの中にだけあり、プロジェクト (`.sb3`) には入りません。ページを再読みこみしたり閉じたりすると消えるので、残したいときは「学習データを保存」でファイルにしてください。
 
 初回の ML ブロック実行時に約 9MB (画像) または約 7MB (音) のダウンロードが発生します (要インターネット接続)。
 
@@ -91,7 +95,10 @@ https://asondemita.github.io/xcx-ml/dist/xcx-ml.mjs
 npm run register   # scratch-gui に拡張を登録
 npm run start      # 開発サーバー (http://localhost:8601)
 npm run build      # dist/xcx-ml.mjs をビルド
+npm test           # テスト (Node.js 20.14 以上。scratch-gui もブラウザも不要)
 ```
+
+テストは `test/` にあり、Node.js 標準のテストランナーで動きます (追加のパッケージは要りません)。同梱の TensorFlow.js と KNN 分類器は本物を読みこみ、MobileNet・speech-commands のモデルと、カメラ・マイク・画面は代役 (`test/helpers/env.mjs`) に置きかえています。実物のカメラ・マイク・WebGL での動きは、テストでは確かめられません。
 
 バージョンは `package.json` の `version` で管理します。ビルド時に `scripts/generate-version.js` が `src/gui/lib/libraries/extensions/entry/version.js` を生成し、Xcratch の拡張機能一覧の説明文の末尾に「(vX.Y.Z)」として表示されます。
 

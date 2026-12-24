@@ -74,3 +74,63 @@ export const loadTensorFlow = assetsBaseURL => {
     }
     return tensorFlowLoading;
 };
+
+/**
+ * 描画コンテキストを作り直した回数。
+ * 分類器は、モデルと学習データを載せたときの値を覚えておき、変わっていたら載せ直す。
+ * @type {number}
+ */
+let backendGeneration = 0;
+
+/**
+ * 実行中の作り直し処理。複数の分類器から同時に呼ばれても 1 回にまとめる。
+ * @type {?Promise}
+ */
+let backendReviving = null;
+
+/**
+ * @returns {number} 描画コンテキストを作り直した回数
+ */
+export const getBackendGeneration = () => backendGeneration;
+
+/**
+ * TensorFlow.js が使っている WebGL のコンテキストが失われているかどうか。
+ * スリープからの復帰・GPU プロセスの異常終了・メモリ不足などで起きる。
+ * 失われると、GPU の上に置いたモデルの重みと学習データは読めなくなる。
+ * @returns {boolean} 失われていれば true (WebGL を使っていないときは false)
+ */
+export const isBackendLost = () => {
+    const tf = window.tf;
+    if (!tf || typeof tf.backend !== 'function') return false;
+    try {
+        const backend = tf.backend();
+        const gpgpu = (backend && typeof backend.getGPGPUContext === 'function') ?
+            backend.getGPGPUContext() :
+            null;
+        return !!(gpgpu && gpgpu.gl && gpgpu.gl.isContextLost());
+    } catch (error) {
+        return false;
+    }
+};
+
+/**
+ * WebGL のコンテキストが失われていたら、TensorFlow.js のエンジンを初期化して使える状態に戻す。
+ * それまでのテンソル (モデルの重み・学習データ) はすべて無効になるので、
+ * 分類器の側でモデルを読み直し、CPU 側の控えから学習データを載せ直す。
+ * @returns {Promise} 使える状態になったら resolve する Promise
+ */
+export const reviveBackend = () => {
+    if (!isBackendLost()) return Promise.resolve();
+    if (!backendReviving) {
+        backendReviving = (async () => {
+            const tf = window.tf;
+            tf.engine().reset();
+            backendGeneration++;
+            await tf.ready();
+        })()
+            .finally(() => {
+                backendReviving = null;
+            });
+    }
+    return backendReviving;
+};

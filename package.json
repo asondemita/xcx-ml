@@ -1,10 +1,11 @@
 {
   "name": "xcx-ml",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "機械学習 (KNN image / sound classification) extension for Xcratch",
   "scripts": {
     "build": "npx xcratch-build --module=xcx-ml --gui=${XCRATCH_PATH:-../scratch-gui} --block=./src/vm/extensions/block --entry=./src/gui/lib/libraries/extensions/entry --output=./dist",
     "register": "find src/vm -maxdepth 1 -type l -delete; npx -y xcratch-register --id=xcxml --gui=${XCRATCH_PATH:-../scratch-gui} --block=./src/vm/extensions/block --entry=./src/gui/lib/libraries/extensions/entry --link",
+    "test": "node --import ./test/helpers/register.mjs --test --test-force-exit test/*.test.mjs",
     "version:gen": "node scripts/generate-version.js",
     "prebuild": "npm run version:gen && npm run register",
     "prestart": "npm run version:gen && npm run register",

@@ -20,7 +20,7 @@ var translations$1 = {
 };
 
 // このファイルは scripts/generate-version.js が package.json から生成する。直接編集しないこと。
-var version = '0.2.6';
+var version = '0.2.7';
 
 /**
  * This is an extension for Xcratch.
@@ -575,6 +575,7 @@ var en = {
 	"xcxml.loadDialog.load": "load",
 	"xcxml.loadDialog.cancel": "cancel",
 	"xcxml.loadInvalidFile": "This file is not learning data for this extension.",
+	"xcxml.loadFailed": "Failed to load the learning data. Check the network connection, then click the block again.",
 	"xcxml.setupNotice.message": "Preparing the machine learning environment. This may take a while...",
 	"xcxml.setupNotice.failed": "Setup failed. Check the network connection and the camera, then click the block again.",
 	"xcxml.setInput": "set input to [INPUT]",
@@ -599,6 +600,7 @@ var ja = {
 	"xcxml.loadDialog.load": "読み込む",
 	"xcxml.loadDialog.cancel": "キャンセル",
 	"xcxml.loadInvalidFile": "このファイルはこの拡張機能の学習データではありません。",
+	"xcxml.loadFailed": "学習データを読み込めませんでした。ネット接続を確認して、もう一度ブロックをクリックしてください。",
 	"xcxml.setupNotice.message": "環境構築に少し時間がかかります…",
 	"xcxml.setupNotice.failed": "環境構築に失敗しました。ネット接続とカメラを確認して、もう一度ブロックをクリックしてください。",
 	"xcxml.setInput": "入力を[INPUT]にする",
@@ -626,6 +628,7 @@ var translations = {
 	"xcxml.loadDialog.load": "よみこむ",
 	"xcxml.loadDialog.cancel": "キャンセル",
 	"xcxml.loadInvalidFile": "このファイルはこのかくちょうきのうのがくしゅうデータではありません。",
+	"xcxml.loadFailed": "がくしゅうデータをよみこめませんでした。ネットせつぞくをたしかめて、もういちどブロックをクリックしてください。",
 	"xcxml.setupNotice.message": "かんきょうこうちくにすこしじかんがかかります…",
 	"xcxml.setupNotice.failed": "かんきょうこうちくにしっぱいしました。ネットせつぞくとカメラをたしかめて、もういちどブロックをクリックしてください。",
 	"xcxml.setInput": "にゅうりょくを[INPUT]にする",
@@ -675,215 +678,59 @@ function _inherits(t, e) {
   }), e && _setPrototypeOf(t, e);
 }
 
-/**
- * 特徴抽出モデル + KNN 分類器の共通部分。
- *
- * サブクラスは loadModel() で特徴抽出モデルと KNN 分類器を用意し、
- * 入力に応じた train() / classify() を実装する。
- * 学習データの消去・書き出し・復元はここで共通に扱う。
- */
+function _arrayWithHoles(r) {
+  if (Array.isArray(r)) return r;
+}
 
-/**
- * KNN 分類時に参照する近傍数
- * @type {number}
- */
-var KNN_K = 3;
-var KnnClassifierBase = /*#__PURE__*/function () {
-  /**
-   * @param {string} modelId - 特徴抽出に使うモデルの識別子。
-   * モデルが変わると特徴量の互換性がなくなるため、学習データに記録して復元時に検査する。
-   * @param {string} assetsBaseURL - ライブラリ・モデルの読み込み元 (末尾 / 付き)
-   */
-  function KnnClassifierBase(modelId, assetsBaseURL) {
-    _classCallCheck(this, KnnClassifierBase);
-    /**
-     * 特徴抽出モデルの識別子
-     * @type {string}
-     */
-    this.modelId = modelId;
-
-    /**
-     * ライブラリ・モデルの読み込み元
-     * @type {string}
-     */
-    this.assetsBaseURL = assetsBaseURL;
-
-    /**
-     * ライブラリとモデルのロード処理。一度だけ実行する。
-     * @type {?Promise}
-     */
-    this.loading = null;
-
-    /**
-     * ロードが完了しているかどうか
-     * @type {boolean}
-     */
-    this.ready = false;
-
-    /**
-     * KNN 分類器
-     */
-    this.knn = null;
+function _iterableToArrayLimit(r, l) {
+  var t = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"];
+  if (null != t) {
+    var e,
+      n,
+      i,
+      u,
+      a = [],
+      f = !0,
+      o = !1;
+    try {
+      if (i = (t = t.call(r)).next, 0 === l) {
+        if (Object(t) !== t) return;
+        f = !1;
+      } else for (; !(f = (e = i.call(t)).done) && (a.push(e.value), a.length !== l); f = !0);
+    } catch (r) {
+      o = !0, n = r;
+    } finally {
+      try {
+        if (!f && null != t["return"] && (u = t["return"](), Object(u) !== u)) return;
+      } finally {
+        if (o) throw n;
+      }
+    }
+    return a;
   }
+}
 
-  /**
-   * ライブラリとモデルをロードする (未ロードのときだけ)。
-   * @returns {Promise} 準備完了で resolve する Promise
-   */
-  return _createClass(KnnClassifierBase, [{
-    key: "load",
-    value: function load() {
-      var _this = this;
-      if (!this.loading) {
-        this.loading = this.loadModel().then(function () {
-          _this.ready = true;
-        }).catch(function (error) {
-          // 失敗したら次回の呼び出しでリトライできるようにする
-          _this.loading = null;
-          throw error;
-        });
-      }
-      return this.loading;
-    }
+function _arrayLikeToArray$2(r, a) {
+  (null == a || a > r.length) && (a = r.length);
+  for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e];
+  return n;
+}
 
-    /**
-     * 特徴抽出モデルと KNN 分類器を用意する。サブクラスで実装する。
-     * @returns {Promise} 準備完了で resolve する Promise
-     */
-  }, {
-    key: "loadModel",
-    value: function loadModel() {
-      return Promise.reject(new Error('loadModel() is not implemented'));
-    }
+function _unsupportedIterableToArray$2(r, a) {
+  if (r) {
+    if ("string" == typeof r) return _arrayLikeToArray$2(r, a);
+    var t = {}.toString.call(r).slice(8, -1);
+    return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$2(r, a) : void 0;
+  }
+}
 
-    /**
-     * ライブラリとモデルのロードが完了しているかどうか。
-     * @returns {boolean} 準備完了なら true
-     */
-  }, {
-    key: "isReady",
-    value: function isReady() {
-      return this.ready;
-    }
+function _nonIterableRest() {
+  throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
+}
 
-    /**
-     * 学習済みの例があるかどうか。
-     * @returns {boolean} 1 つ以上のラベルが学習済みなら true
-     */
-  }, {
-    key: "hasExamples",
-    value: function hasExamples() {
-      return !!this.knn && this.knn.getNumClasses() > 0;
-    }
-
-    /**
-     * 学習した例をすべて消去する。保持していたテンソルも解放される。
-     */
-  }, {
-    key: "reset",
-    value: function reset() {
-      if (this.knn) {
-        this.knn.clearAllClasses();
-      }
-    }
-
-    /**
-     * 学習データを JSON 化できる形で書き出す。
-     * @returns {{model: string, labels: object}} 学習データ
-     */
-  }, {
-    key: "exportDataset",
-    value: function exportDataset() {
-      var labels = {};
-      if (this.knn) {
-        var dataset = this.knn.getClassifierDataset();
-        for (var _i = 0, _Object$keys = Object.keys(dataset); _i < _Object$keys.length; _i++) {
-          var label = _Object$keys[_i];
-          var examples = dataset[label];
-          labels[label] = {
-            shape: examples.shape,
-            data: Array.from(examples.dataSync())
-          };
-        }
-      }
-      return {
-        model: this.modelId,
-        labels: labels
-      };
-    }
-
-    /**
-     * 学習データがこの分類器で復元できる形かどうか検査する。
-     * @param {object} data - exportDataset() 形式の学習データ
-     * @throws {Error} 復元できない形のとき
-     */
-  }, {
-    key: "checkDataset",
-    value: function checkDataset(data) {
-      if (!data || _typeof$1(data.labels) !== 'object' || data.labels === null) {
-        throw new Error('invalid learning data format');
-      }
-      var labels = Object.keys(data.labels);
-      if (labels.length === 0) return;
-      if (data.model !== this.modelId) {
-        // 別のモデルで作った特徴量は互換性がない
-        throw new Error("incompatible model: ".concat(data.model));
-      }
-      for (var _i2 = 0, _labels = labels; _i2 < _labels.length; _i2++) {
-        var label = _labels[_i2];
-        var examples = data.labels[label];
-        if (!examples || !Array.isArray(examples.shape) || !Array.isArray(examples.data)) {
-          throw new Error("invalid examples for label: ".concat(label));
-        }
-      }
-    }
-
-    /**
-     * 書き出した学習データを復元する。今の学習内容は破棄される。
-     * 例が 1 つも無いデータのときはモデルをロードせず、学習内容の消去だけ行う。
-     * @param {object} data - exportDataset() 形式の学習データ
-     * @returns {Promise} 復元完了で resolve する Promise
-     */
-  }, {
-    key: "importDataset",
-    value: (function () {
-      var _importDataset = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee(data) {
-        var dataset, _i3, _Object$keys2, label, examples;
-        return regenerator.wrap(function (_context) {
-          while (1) switch (_context.prev = _context.next) {
-            case 0:
-              this.checkDataset(data);
-              if (!(Object.keys(data.labels).length === 0)) {
-                _context.next = 1;
-                break;
-              }
-              this.reset();
-              return _context.abrupt("return");
-            case 1:
-              _context.next = 2;
-              return this.load();
-            case 2:
-              dataset = {};
-              for (_i3 = 0, _Object$keys2 = Object.keys(data.labels); _i3 < _Object$keys2.length; _i3++) {
-                label = _Object$keys2[_i3];
-                examples = data.labels[label];
-                dataset[label] = window.tf.tensor2d(examples.data, examples.shape);
-              }
-              this.knn.clearAllClasses();
-              this.knn.setClassifierDataset(dataset);
-            case 3:
-            case "end":
-              return _context.stop();
-          }
-        }, _callee, this);
-      }));
-      function importDataset(_x) {
-        return _importDataset.apply(this, arguments);
-      }
-      return importDataset;
-    }())
-  }]);
-}();
+function _slicedToArray(r, e) {
+  return _arrayWithHoles(r) || _iterableToArrayLimit(r, e) || _unsupportedIterableToArray$2(r, e) || _nonIterableRest();
+}
 
 /**
  * TensorFlow.js 一式のロード処理。画像分類器と音声分類器で共有する。
@@ -985,6 +832,532 @@ var loadTensorFlow = function loadTensorFlow(assetsBaseURL) {
   return tensorFlowLoading;
 };
 
+/**
+ * 描画コンテキストを作り直した回数。
+ * 分類器は、モデルと学習データを載せたときの値を覚えておき、変わっていたら載せ直す。
+ * @type {number}
+ */
+var backendGeneration = 0;
+
+/**
+ * 実行中の作り直し処理。複数の分類器から同時に呼ばれても 1 回にまとめる。
+ * @type {?Promise}
+ */
+var backendReviving = null;
+
+/**
+ * @returns {number} 描画コンテキストを作り直した回数
+ */
+var getBackendGeneration = function getBackendGeneration() {
+  return backendGeneration;
+};
+
+/**
+ * TensorFlow.js が使っている WebGL のコンテキストが失われているかどうか。
+ * スリープからの復帰・GPU プロセスの異常終了・メモリ不足などで起きる。
+ * 失われると、GPU の上に置いたモデルの重みと学習データは読めなくなる。
+ * @returns {boolean} 失われていれば true (WebGL を使っていないときは false)
+ */
+var isBackendLost = function isBackendLost() {
+  var tf = window.tf;
+  if (!tf || typeof tf.backend !== 'function') return false;
+  try {
+    var backend = tf.backend();
+    var gpgpu = backend && typeof backend.getGPGPUContext === 'function' ? backend.getGPGPUContext() : null;
+    return !!(gpgpu && gpgpu.gl && gpgpu.gl.isContextLost());
+  } catch (error) {
+    return false;
+  }
+};
+
+/**
+ * WebGL のコンテキストが失われていたら、TensorFlow.js のエンジンを初期化して使える状態に戻す。
+ * それまでのテンソル (モデルの重み・学習データ) はすべて無効になるので、
+ * 分類器の側でモデルを読み直し、CPU 側の控えから学習データを載せ直す。
+ * @returns {Promise} 使える状態になったら resolve する Promise
+ */
+var reviveBackend = function reviveBackend() {
+  if (!isBackendLost()) return Promise.resolve();
+  if (!backendReviving) {
+    backendReviving = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee2() {
+      var tf;
+      return regenerator.wrap(function (_context2) {
+        while (1) switch (_context2.prev = _context2.next) {
+          case 0:
+            tf = window.tf;
+            tf.engine().reset();
+            backendGeneration++;
+            _context2.next = 1;
+            return tf.ready();
+          case 1:
+          case "end":
+            return _context2.stop();
+        }
+      }, _callee2);
+    }))().finally(function () {
+      backendReviving = null;
+    });
+  }
+  return backendReviving;
+};
+
+function _createForOfIteratorHelper$1(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray$1(r)) || e && r && "number" == typeof r.length) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: !0 } : { done: !1, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = !0, u = !1; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = !0, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
+function _unsupportedIterableToArray$1(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray$1(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$1(r, a) : void 0; } }
+function _arrayLikeToArray$1(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
+
+/**
+ * KNN 分類時に参照する近傍数
+ * @type {number}
+ */
+var KNN_K = 3;
+
+/**
+ * 学習データの形が正しくないことを表すエラーを作る。
+ * 通信の失敗など、ほかの原因のエラーと見分けるために invalidDataset の印を付ける。
+ * @param {string} message - エラーの内容
+ * @returns {Error} invalidDataset が true のエラー
+ */
+var invalidDatasetError = function invalidDatasetError(message) {
+  return Object.assign(new Error(message), {
+    invalidDataset: true
+  });
+};
+
+/**
+ * 特徴量を長さ 1 のベクトルにそろえた複製を返す (KNN 分類器が内部で行う正規化と同じ)。
+ * @param {Float32Array} values - 特徴量
+ * @returns {Float32Array} 正規化した特徴量
+ */
+var normalize = function normalize(values) {
+  var sum = 0;
+  for (var i = 0; i < values.length; i++) {
+    sum += values[i] * values[i];
+  }
+  var norm = Math.sqrt(sum);
+  var normalized = new Float32Array(values.length);
+  if (norm > 0) {
+    for (var _i = 0; _i < values.length; _i++) {
+      normalized[_i] = values[_i] / norm;
+    }
+  }
+  return normalized;
+};
+var KnnClassifierBase = /*#__PURE__*/function () {
+  /**
+   * @param {string} modelId - 特徴抽出に使うモデルの識別子。
+   * モデルが変わると特徴量の互換性がなくなるため、学習データに記録して復元時に検査する。
+   * @param {string} assetsBaseURL - ライブラリ・モデルの読み込み元 (末尾 / 付き)
+   */
+  function KnnClassifierBase(modelId, assetsBaseURL) {
+    _classCallCheck(this, KnnClassifierBase);
+    /**
+     * 特徴抽出モデルの識別子
+     * @type {string}
+     */
+    this.modelId = modelId;
+
+    /**
+     * ライブラリ・モデルの読み込み元
+     * @type {string}
+     */
+    this.assetsBaseURL = assetsBaseURL;
+
+    /**
+     * ライブラリとモデルのロード処理。一度だけ実行する。
+     * @type {?Promise}
+     */
+    this.loading = null;
+
+    /**
+     * ロードが完了しているかどうか
+     * @type {boolean}
+     */
+    this.ready = false;
+
+    /**
+     * モデルと学習データを載せたときの、描画コンテキストの世代 (getBackendGeneration)
+     * @type {number}
+     */
+    this.generation = 0;
+
+    /**
+     * KNN 分類器
+     */
+    this.knn = null;
+
+    /**
+     * 学習した例の控え (CPU 側)。ラベルごとに、正規化ずみの特徴量を 1 例ずつ持つ。
+     * @type {Map<string, {size: number, rows: Array<Float32Array>}>}
+     */
+    this.examples = new Map();
+  }
+
+  /**
+   * 載せてあるモデルと KNN 分類器が、もう使えなくなっているかどうか。
+   * @returns {boolean} 描画コンテキストが失われた (または作り直された) あとなら true
+   */
+  return _createClass(KnnClassifierBase, [{
+    key: "isStale",
+    value: function isStale() {
+      return this.ready && (isBackendLost() || this.generation !== getBackendGeneration());
+    }
+
+    /**
+     * ライブラリとモデルをロードする (未ロードのときだけ)。
+     * 描画コンテキストが失われていたときは、モデルを読み直し、学習データを控えから載せ直す。
+     * @returns {Promise} 準備完了で resolve する Promise
+     */
+  }, {
+    key: "load",
+    value: function load() {
+      var _this = this;
+      if (this.isStale()) {
+        this.loading = null;
+        this.ready = false;
+        this.knn = null;
+      }
+      if (!this.loading) {
+        var generation = 0;
+        this.loading = reviveBackend().then(function () {
+          generation = getBackendGeneration();
+          return _this.loadModel();
+        }).then(function () {
+          _this.generation = generation;
+          _this.rebuildKnn();
+          _this.ready = true;
+        }).catch(function (error) {
+          // 失敗したら次回の呼び出しでリトライできるようにする
+          _this.loading = null;
+          throw error;
+        });
+      }
+      return this.loading;
+    }
+
+    /**
+     * 特徴抽出モデルと KNN 分類器を用意する。サブクラスで実装する。
+     * @returns {Promise} 準備完了で resolve する Promise
+     */
+  }, {
+    key: "loadModel",
+    value: function loadModel() {
+      return Promise.reject(new Error('loadModel() is not implemented'));
+    }
+
+    /**
+     * ライブラリとモデルのロードが完了しているかどうか。
+     * @returns {boolean} 準備完了なら true
+     */
+  }, {
+    key: "isReady",
+    value: function isReady() {
+      return this.ready;
+    }
+
+    /**
+     * 学習済みの例があるかどうか。
+     * @returns {boolean} 1 つ以上のラベルが学習済みなら true
+     */
+  }, {
+    key: "hasExamples",
+    value: function hasExamples() {
+      return this.examples.size > 0;
+    }
+
+    /**
+     * 控えの内容で KNN 分類器の学習データを置きかえる。
+     */
+  }, {
+    key: "rebuildKnn",
+    value: function rebuildKnn() {
+      if (!this.knn) return;
+      this.knn.clearAllClasses();
+      if (this.examples.size === 0) return;
+      var dataset = {};
+      var _iterator = _createForOfIteratorHelper$1(this.examples),
+        _step;
+      try {
+        var _loop = function _loop() {
+          var _step$value = _slicedToArray(_step.value, 2),
+            label = _step$value[0],
+            _step$value$ = _step$value[1],
+            size = _step$value$.size,
+            rows = _step$value$.rows;
+          var data = new Float32Array(rows.length * size);
+          rows.forEach(function (row, i) {
+            return data.set(row, i * size);
+          });
+          dataset[label] = window.tf.tensor2d(data, [rows.length, size]);
+        };
+        for (_iterator.s(); !(_step = _iterator.n()).done;) {
+          _loop();
+        }
+      } catch (err) {
+        _iterator.e(err);
+      } finally {
+        _iterator.f();
+      }
+      this.knn.setClassifierDataset(dataset);
+    }
+
+    /**
+     * 特徴量を指定ラベルの例として追加する。渡したテンソルはここで破棄する。
+     * @param {Tensor} features - 特徴量テンソル
+     * @param {string} label - ラベル
+     */
+  }, {
+    key: "addExample",
+    value: function addExample(features, label) {
+      try {
+        var values = features.dataSync();
+        if (isBackendLost()) {
+          // 読み出した値は当てにならないので、学習しない
+          throw new Error('graphics context is lost');
+        }
+        // addExample は内部でコピーを保持するので、渡したテンソルはすぐ破棄してよい
+        this.knn.addExample(features, label);
+        var examples = this.examples.get(label);
+        if (!examples) {
+          examples = {
+            size: values.length,
+            rows: []
+          };
+          this.examples.set(label, examples);
+        }
+        examples.rows.push(normalize(values));
+      } finally {
+        features.dispose();
+      }
+    }
+
+    /**
+     * 特徴量を分類してラベルを返す。渡したテンソルはここで破棄する。
+     * @param {Tensor} features - 特徴量テンソル
+     * @returns {Promise<string>} 分類されたラベル
+     */
+  }, {
+    key: "predictLabel",
+    value: (function () {
+      var _predictLabel = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee(features) {
+        var result;
+        return regenerator.wrap(function (_context) {
+          while (1) switch (_context.prev = _context.next) {
+            case 0:
+              _context.prev = 0;
+              _context.next = 1;
+              return this.knn.predictClass(features, KNN_K);
+            case 1:
+              result = _context.sent;
+              if (!isBackendLost()) {
+                _context.next = 2;
+                break;
+              }
+              throw new Error('graphics context is lost');
+            case 2:
+              return _context.abrupt("return", result.label);
+            case 3:
+              _context.prev = 3;
+              features.dispose();
+              return _context.finish(3);
+            case 4:
+            case "end":
+              return _context.stop();
+          }
+        }, _callee, this, [[0,, 3, 4]]);
+      }));
+      function predictLabel(_x) {
+        return _predictLabel.apply(this, arguments);
+      }
+      return predictLabel;
+    }()
+    /**
+     * 学習した例をすべて消去する。保持していたテンソルも解放される。
+     */
+    )
+  }, {
+    key: "reset",
+    value: function reset() {
+      this.setExamples(new Map());
+    }
+
+    /**
+     * 学習データを JSON 化できる形で書き出す。CPU 側の控えから作る。
+     * @returns {{model: string, labels: object}} 学習データ
+     */
+  }, {
+    key: "exportDataset",
+    value: function exportDataset() {
+      var labels = {};
+      var _iterator2 = _createForOfIteratorHelper$1(this.examples),
+        _step2;
+      try {
+        for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+          var _step2$value = _slicedToArray(_step2.value, 2),
+            label = _step2$value[0],
+            _step2$value$ = _step2$value[1],
+            size = _step2$value$.size,
+            rows = _step2$value$.rows;
+          var data = [];
+          var _iterator3 = _createForOfIteratorHelper$1(rows),
+            _step3;
+          try {
+            for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
+              var row = _step3.value;
+              for (var i = 0; i < size; i++) {
+                data.push(row[i]);
+              }
+            }
+          } catch (err) {
+            _iterator3.e(err);
+          } finally {
+            _iterator3.f();
+          }
+          labels[label] = {
+            shape: [rows.length, size],
+            data: data
+          };
+        }
+      } catch (err) {
+        _iterator2.e(err);
+      } finally {
+        _iterator2.f();
+      }
+      return {
+        model: this.modelId,
+        labels: labels
+      };
+    }
+
+    /**
+     * 学習データがこの分類器で復元できる形かを検査し、控えと同じ形に直す。
+     * 今の学習内容には触らない。
+     * @param {object} data - exportDataset() 形式の学習データ
+     * @returns {Map<string, {size: number, rows: Array<Float32Array>}>} 学習した例
+     * @throws {Error} 復元できない形のとき (invalidDataset が true)
+     */
+  }, {
+    key: "decodeDataset",
+    value: function decodeDataset(data) {
+      if (!data || _typeof$1(data.labels) !== 'object' || data.labels === null) {
+        throw invalidDatasetError('invalid learning data format');
+      }
+      var decoded = new Map();
+      var labels = Object.keys(data.labels);
+      if (labels.length === 0) return decoded;
+      if (data.model !== this.modelId) {
+        // 別のモデルで作った特徴量は互換性がない
+        throw invalidDatasetError("incompatible model: ".concat(data.model));
+      }
+      var featureSize = 0;
+      for (var _i2 = 0, _labels = labels; _i2 < _labels.length; _i2++) {
+        var label = _labels[_i2];
+        var examples = data.labels[label];
+        if (!examples || !Array.isArray(examples.shape) || !Array.isArray(examples.data)) {
+          throw invalidDatasetError("invalid examples for label: ".concat(label));
+        }
+        var _examples$shape = _slicedToArray(examples.shape, 2),
+          count = _examples$shape[0],
+          size = _examples$shape[1];
+        if (examples.shape.length !== 2 || !Number.isInteger(count) || !Number.isInteger(size) || count < 1 || size < 1 || examples.data.length !== count * size || !examples.data.every(function (value) {
+          return typeof value === 'number';
+        })) {
+          throw invalidDatasetError("invalid shape of examples for label: ".concat(label));
+        }
+        if (featureSize === 0) featureSize = size;
+        if (size !== featureSize) {
+          throw invalidDatasetError("inconsistent size of examples for label: ".concat(label));
+        }
+        var values = Float32Array.from(examples.data);
+        var rows = [];
+        for (var i = 0; i < count; i++) {
+          rows.push(values.subarray(i * size, (i + 1) * size));
+        }
+        decoded.set(label, {
+          size: size,
+          rows: rows
+        });
+      }
+      return decoded;
+    }
+
+    /**
+     * 学習データを載せるのに必要な準備 (ライブラリとモデルのロード) をすませる。
+     * 例が 1 つも無いときはロードしない。今の学習内容には触らない。
+     * @param {Map} examples - decodeDataset() が返した学習した例
+     * @returns {Promise} 準備完了で resolve する Promise
+     */
+  }, {
+    key: "prepareFor",
+    value: (function () {
+      var _prepareFor = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee2(examples) {
+        return regenerator.wrap(function (_context2) {
+          while (1) switch (_context2.prev = _context2.next) {
+            case 0:
+              if (!(examples.size > 0)) {
+                _context2.next = 1;
+                break;
+              }
+              _context2.next = 1;
+              return this.load();
+            case 1:
+            case "end":
+              return _context2.stop();
+          }
+        }, _callee2, this);
+      }));
+      function prepareFor(_x2) {
+        return _prepareFor.apply(this, arguments);
+      }
+      return prepareFor;
+    }()
+    /**
+     * 学習した例を置きかえる。今の学習内容は破棄される。
+     * 通信などの待ちが無いので、途中で失敗して半端な状態で残ることがない。
+     * @param {Map} examples - decodeDataset() が返した学習した例
+     */
+    )
+  }, {
+    key: "setExamples",
+    value: function setExamples(examples) {
+      this.examples = examples;
+      // モデルが使えなくなっているときは、次の load() が控えから作り直す
+      if (this.ready && !this.isStale()) this.rebuildKnn();
+    }
+
+    /**
+     * 書き出した学習データを復元する。今の学習内容は破棄される。
+     * 例が 1 つも無いデータのときはモデルをロードせず、学習内容の消去だけ行う。
+     * 形が正しくないときやロードに失敗したときは、今の学習内容をそのまま残す。
+     * @param {object} data - exportDataset() 形式の学習データ
+     * @returns {Promise} 復元完了で resolve する Promise
+     */
+  }, {
+    key: "importDataset",
+    value: (function () {
+      var _importDataset = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee3(data) {
+        var examples;
+        return regenerator.wrap(function (_context3) {
+          while (1) switch (_context3.prev = _context3.next) {
+            case 0:
+              examples = this.decodeDataset(data);
+              _context3.next = 1;
+              return this.prepareFor(examples);
+            case 1:
+              this.setExamples(examples);
+            case 2:
+            case "end":
+              return _context3.stop();
+          }
+        }, _callee3, this);
+      }));
+      function importDataset(_x3) {
+        return _importDataset.apply(this, arguments);
+      }
+      return importDataset;
+    }())
+  }]);
+}();
+
 function _callSuper$1(t, o, e) { return o = _getPrototypeOf(o), _possibleConstructorReturn(t, _isNativeReflectConstruct$1() ? Reflect.construct(o, e || [], _getPrototypeOf(t).constructor) : o.apply(t, e)); }
 function _isNativeReflectConstruct$1() { try { var t = !Boolean.prototype.valueOf.call(Reflect.construct(Boolean, [], function () {})); } catch (t) {} return (_isNativeReflectConstruct$1 = function _isNativeReflectConstruct() { return !!t; })(); }
 var MOBILENET_PATH = 'libs/mobilenet.min.js';
@@ -1077,9 +1450,8 @@ var ImageClassifier = /*#__PURE__*/function (_KnnClassifierBase) {
             case 1:
               features = window.tf.tidy(function () {
                 return _this2.mobileNet.infer(input, true);
-              }); // addExample は内部でコピーを保持するので、渡したテンソルはすぐ破棄してよい
-              this.knn.addExample(features, label);
-              features.dispose();
+              });
+              this.addExample(features, label);
             case 2:
             case "end":
               return _context2.stop();
@@ -1102,37 +1474,28 @@ var ImageClassifier = /*#__PURE__*/function (_KnnClassifierBase) {
     value: (function () {
       var _classify = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee3(input) {
         var _this3 = this;
-        var features, result;
+        var features;
         return regenerator.wrap(function (_context3) {
           while (1) switch (_context3.prev = _context3.next) {
             case 0:
-              _context3.next = 1;
-              return this.load();
-            case 1:
               if (this.hasExamples()) {
-                _context3.next = 2;
+                _context3.next = 1;
                 break;
               }
               return _context3.abrupt("return", '');
+            case 1:
+              _context3.next = 2;
+              return this.load();
             case 2:
               features = window.tf.tidy(function () {
                 return _this3.mobileNet.infer(input, true);
               });
-              _context3.prev = 3;
-              _context3.next = 4;
-              return this.knn.predictClass(features, KNN_K);
-            case 4:
-              result = _context3.sent;
-              return _context3.abrupt("return", result.label);
-            case 5:
-              _context3.prev = 5;
-              features.dispose();
-              return _context3.finish(5);
-            case 6:
+              return _context3.abrupt("return", this.predictLabel(features));
+            case 3:
             case "end":
               return _context3.stop();
           }
-        }, _callee3, this, [[3,, 5, 6]]);
+        }, _callee3, this);
       }));
       function classify(_x3) {
         return _classify.apply(this, arguments);
@@ -1630,7 +1993,7 @@ var AudioClassifier = /*#__PURE__*/function (_KnnClassifierBase) {
     key: "train",
     value: (function () {
       var _train = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee4(label, onProgress) {
-        var frames, offset, features;
+        var frames, offset;
         return regenerator.wrap(function (_context4) {
           while (1) switch (_context4.prev = _context4.next) {
             case 0:
@@ -1642,9 +2005,7 @@ var AudioClassifier = /*#__PURE__*/function (_KnnClassifierBase) {
             case 2:
               frames = _context4.sent;
               for (offset = 0; offset + NUM_FRAMES <= frames.length; offset += TRAIN_WINDOW_HOP) {
-                features = this.embed(frames.slice(offset, offset + NUM_FRAMES)); // addExample は内部でコピーを保持するので、渡したテンソルはすぐ破棄してよい
-                this.knn.addExample(features, label);
-                features.dispose();
+                this.addExample(this.embed(frames.slice(offset, offset + NUM_FRAMES)), label);
               }
             case 3:
             case "end":
@@ -1667,7 +2028,6 @@ var AudioClassifier = /*#__PURE__*/function (_KnnClassifierBase) {
     key: "classify",
     value: (function () {
       var _classify = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee5() {
-        var features, result;
         return regenerator.wrap(function (_context5) {
           while (1) switch (_context5.prev = _context5.next) {
             case 0:
@@ -1678,30 +2038,23 @@ var AudioClassifier = /*#__PURE__*/function (_KnnClassifierBase) {
               return _context5.abrupt("return", '');
             case 1:
               _context5.next = 2;
-              return this.startMicrophone();
+              return this.load();
             case 2:
+              _context5.next = 3;
+              return this.startMicrophone();
+            case 3:
               if (!(this.frames.length < NUM_FRAMES)) {
-                _context5.next = 3;
+                _context5.next = 4;
                 break;
               }
               return _context5.abrupt("return", '');
-            case 3:
-              features = this.embed(this.frames.slice(-NUM_FRAMES));
-              _context5.prev = 4;
-              _context5.next = 5;
-              return this.knn.predictClass(features, KNN_K);
+            case 4:
+              return _context5.abrupt("return", this.predictLabel(this.embed(this.frames.slice(-NUM_FRAMES))));
             case 5:
-              result = _context5.sent;
-              return _context5.abrupt("return", result.label);
-            case 6:
-              _context5.prev = 6;
-              features.dispose();
-              return _context5.finish(6);
-            case 7:
             case "end":
               return _context5.stop();
           }
-        }, _callee5, this, [[4,, 6, 7]]);
+        }, _callee5, this);
       }));
       function classify() {
         return _classify.apply(this, arguments);
@@ -1770,6 +2123,13 @@ var NOTICE_ERROR_DURATION = 5000;
  * @type {number} [milliseconds]
  */
 var NOTICE_DONE_DURATION = 2000;
+
+/**
+ * 学習データを保存したあと、ダウンロード用の URL を無効にするまでの時間。
+ * クリックの直後に無効にすると、ダウンロードが始まる前に URL が使えなくなるブラウザがある。
+ * @type {number} [milliseconds]
+ */
+var DOWNLOAD_URL_LIFETIME = 60000;
 
 /**
  * 学習・分類の入力元。
@@ -2557,7 +2917,9 @@ var ExtensionBlocks = /*#__PURE__*/function () {
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
+      setTimeout(function () {
+        return URL.revokeObjectURL(url);
+      }, DOWNLOAD_URL_LIFETIME);
     }
 
     /**
@@ -2570,7 +2932,7 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     value: (function () {
       var _mlLoadData = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee5() {
         var _this5 = this;
-        var inputDialog, dialogFace, label, fileForm, fileInput, cancelButton, confirmButton, file, _t3, _t4, _t5;
+        var inputDialog, dialogFace, label, fileForm, fileInput, cancelButton, confirmButton, file, parsed, _t3, _t4, _t5;
         return regenerator.wrap(function (_context5) {
           while (1) switch (_context5.prev = _context5.next) {
             case 0:
@@ -2651,31 +3013,45 @@ var ExtensionBlocks = /*#__PURE__*/function () {
               return _context5.abrupt("return");
             case 3:
               _context5.prev = 3;
-              _t3 = this;
-              _t4 = JSON;
-              _context5.next = 4;
-              return file.text();
-            case 4:
+              parsed = null;
+              _context5.prev = 4;
+              _t3 = JSON;
               _context5.next = 5;
-              return _t3.restoreLearningData.call(_t3, _t4.parse.call(_t4, _context5.sent));
+              return file.text();
             case 5:
-              this.clearLabelCache();
+              parsed = _t3.parse.call(_t3, _context5.sent);
               _context5.next = 7;
               break;
             case 6:
               _context5.prev = 6;
+              _t4 = _context5["catch"](4);
+              throw invalidDatasetError("not a JSON file: ".concat(_t4.message));
+            case 7:
+              _context5.next = 8;
+              return this.restoreLearningData(parsed);
+            case 8:
+              this.clearLabelCache();
+              _context5.next = 10;
+              break;
+            case 9:
+              _context5.prev = 9;
               _t5 = _context5["catch"](3);
               console.error(_t5);
-              this.openErrorDialog(formatMessage({
+              // ファイルの中身が違うのか、モデルの読みこみ (通信) に失敗したのかを分けて知らせる
+              this.openErrorDialog(_t5.invalidDataset ? formatMessage({
                 id: 'xcxml.loadInvalidFile',
                 default: 'This file is not learning data for this extension.',
                 description: 'error message for invalid learning data file'
+              }) : formatMessage({
+                id: 'xcxml.loadFailed',
+                default: 'Failed to load the learning data. ' + 'Check the network connection, then click the block again.',
+                description: 'error message when the model for the learning data could not be loaded'
               }));
-            case 7:
+            case 10:
             case "end":
               return _context5.stop();
           }
-        }, _callee5, this, [[3, 6]]);
+        }, _callee5, this, [[3, 9], [4, 6]]);
       }));
       function mlLoadData() {
         return _mlLoadData.apply(this, arguments);
@@ -2685,6 +3061,7 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     /**
      * 学習データファイルの内容を画像・音声の分類器に復元する。
      * ファイルに含まれない側の学習内容は消去する。
+     * 途中で失敗したときは、画像・音声のどちらの学習内容も元のまま残す。
      * @param {object} parsed - JSON.parse 済みの学習データ
      * @returns {Promise} 復元完了で resolve する Promise
      */
@@ -2693,7 +3070,7 @@ var ExtensionBlocks = /*#__PURE__*/function () {
     key: "restoreLearningData",
     value: (function () {
       var _restoreLearningData = _asyncToGenerator(/*#__PURE__*/regenerator.mark(function _callee6(parsed) {
-        var imageData, audioData, imageClassifier, audioClassifier;
+        var imageData, audioData, imageClassifier, audioClassifier, imageExamples, audioExamples;
         return regenerator.wrap(function (_context6) {
           while (1) switch (_context6.prev = _context6.next) {
             case 0:
@@ -2701,7 +3078,7 @@ var ExtensionBlocks = /*#__PURE__*/function () {
                 _context6.next = 1;
                 break;
               }
-              throw new Error('invalid learning data format');
+              throw invalidDatasetError('invalid learning data format');
             case 1:
               imageData = {
                 model: parsed.model,
@@ -2711,15 +3088,19 @@ var ExtensionBlocks = /*#__PURE__*/function () {
                 labels: {}
               };
               imageClassifier = this.getImageClassifier();
-              audioClassifier = this.getAudioClassifier(); // 片方だけ復元されて中途半端にならないよう、先に両方を検査する
-              imageClassifier.checkDataset(imageData);
-              audioClassifier.checkDataset(audioData);
+              audioClassifier = this.getAudioClassifier(); // 片方だけ復元されて中途半端にならないよう、検査とモデルのロード (通信が要る) を
+              // 両方ともすませてから、まとめて入れかえる
+              imageExamples = imageClassifier.decodeDataset(imageData);
+              audioExamples = audioClassifier.decodeDataset(audioData);
               _context6.next = 2;
-              return imageClassifier.importDataset(imageData);
+              return imageClassifier.prepareFor(imageExamples);
             case 2:
               _context6.next = 3;
-              return audioClassifier.importDataset(audioData);
+              return audioClassifier.prepareFor(audioExamples);
             case 3:
+              imageClassifier.setExamples(imageExamples);
+              audioClassifier.setExamples(audioExamples);
+            case 4:
             case "end":
               return _context6.stop();
           }

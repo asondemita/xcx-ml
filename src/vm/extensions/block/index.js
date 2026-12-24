@@ -5,6 +5,7 @@ import blockIcon from './block-icon.png';
 
 import ImageClassifier from './image-classifier';
 import AudioClassifier from './audio-classifier';
+import {invalidDatasetError} from './knn-classifier-base';
 import {assetsBaseURLFrom} from './ml-assets';
 
 /**
@@ -68,6 +69,13 @@ const NOTICE_ERROR_DURATION = 5000;
  * @type {number} [milliseconds]
  */
 const NOTICE_DONE_DURATION = 2000;
+
+/**
+ * 学習データを保存したあと、ダウンロード用の URL を無効にするまでの時間。
+ * クリックの直後に無効にすると、ダウンロードが始まる前に URL が使えなくなるブラウザがある。
+ * @type {number} [milliseconds]
+ */
+const DOWNLOAD_URL_LIFETIME = 60000;
 
 /**
  * 学習・分類の入力元。
@@ -714,7 +722,7 @@ class ExtensionBlocks {
         document.body.appendChild(anchor);
         anchor.click();
         document.body.removeChild(anchor);
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME);
     }
 
     /**
@@ -791,37 +799,55 @@ class ExtensionBlocks {
             });
         if (!file) return;
         try {
-            await this.restoreLearningData(JSON.parse(await file.text()));
+            let parsed = null;
+            try {
+                parsed = JSON.parse(await file.text());
+            } catch (error) {
+                throw invalidDatasetError(`not a JSON file: ${error.message}`);
+            }
+            await this.restoreLearningData(parsed);
             this.clearLabelCache();
         } catch (error) {
             console.error(error);
-            this.openErrorDialog(formatMessage({
-                id: 'xcxml.loadInvalidFile',
-                default: 'This file is not learning data for this extension.',
-                description: 'error message for invalid learning data file'
-            }));
+            // ファイルの中身が違うのか、モデルの読みこみ (通信) に失敗したのかを分けて知らせる
+            this.openErrorDialog(error.invalidDataset ?
+                formatMessage({
+                    id: 'xcxml.loadInvalidFile',
+                    default: 'This file is not learning data for this extension.',
+                    description: 'error message for invalid learning data file'
+                }) :
+                formatMessage({
+                    id: 'xcxml.loadFailed',
+                    default: 'Failed to load the learning data. ' +
+                        'Check the network connection, then click the block again.',
+                    description: 'error message when the model for the learning data could not be loaded'
+                }));
         }
     }
 
     /**
      * 学習データファイルの内容を画像・音声の分類器に復元する。
      * ファイルに含まれない側の学習内容は消去する。
+     * 途中で失敗したときは、画像・音声のどちらの学習内容も元のまま残す。
      * @param {object} parsed - JSON.parse 済みの学習データ
      * @returns {Promise} 復元完了で resolve する Promise
      */
     async restoreLearningData (parsed) {
         if (!parsed || parsed.format !== DATA_FORMAT || (!parsed.labels && !parsed.audio)) {
-            throw new Error('invalid learning data format');
+            throw invalidDatasetError('invalid learning data format');
         }
         const imageData = {model: parsed.model, labels: parsed.labels || {}};
         const audioData = parsed.audio || {labels: {}};
         const imageClassifier = this.getImageClassifier();
         const audioClassifier = this.getAudioClassifier();
-        // 片方だけ復元されて中途半端にならないよう、先に両方を検査する
-        imageClassifier.checkDataset(imageData);
-        audioClassifier.checkDataset(audioData);
-        await imageClassifier.importDataset(imageData);
-        await audioClassifier.importDataset(audioData);
+        // 片方だけ復元されて中途半端にならないよう、検査とモデルのロード (通信が要る) を
+        // 両方ともすませてから、まとめて入れかえる
+        const imageExamples = imageClassifier.decodeDataset(imageData);
+        const audioExamples = audioClassifier.decodeDataset(audioData);
+        await imageClassifier.prepareFor(imageExamples);
+        await audioClassifier.prepareFor(audioExamples);
+        imageClassifier.setExamples(imageExamples);
+        audioClassifier.setExamples(audioExamples);
     }
 
     /**
